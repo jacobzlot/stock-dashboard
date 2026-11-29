@@ -98,7 +98,8 @@ CREATE TABLE stocks (
     income NUMERIC,
     sales NUMERIC,
     option_short TEXT,
-    last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    price_updated_at TIMESTAMPTZ
 );
 
 CREATE TABLE stock_history (

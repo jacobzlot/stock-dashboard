@@ -164,6 +164,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Ar
     <div class="stat">Showing: <b id="stat-showing">--</b></div>
     <div class="stat">Shortlisted: <b id="stat-shortlist">0</b></div>
     <div class="stat" style="color:var(--text-muted);" id="stat-updated"></div>
+    <div class="stat" style="color:var(--text-muted);" id="stat-prices" title="Prices refresh automatically"></div>
   </div>
 </div>
 
@@ -412,7 +413,7 @@ function initGrid(data, visibleCols) {
   if (gridApi) { gridApi.destroy(); }
   const gridOptions = {
     columnDefs: buildColumnDefs(visibleCols), rowData: data,
-    defaultColDef: { sortable: true, resizable: true, filter: true },
+    defaultColDef: { sortable: true, resizable: true, filter: true, enableCellChangeFlash: true },
     animateRows: true, rowSelection: 'single', suppressRowClickSelection: true, enableCellTextSelection: true,
     getRowId: (p) => p.data.ticker,
     onGridReady: (p) => { gridApi = p.api; document.getElementById('stat-showing').textContent = data.length; },
@@ -649,6 +650,32 @@ function closeGuide() { document.getElementById('guide-overlay').classList.remov
 // -- Export --
 function exportCSV() { if (!gridApi) return; gridApi.exportDataAsCsv({ fileName: 'stock_dashboard_export.csv' }); toast('CSV exported'); }
 
+// -- Live prices --
+const QUOTE_POLL_MS = 60000;
+let lastQuotesAsOf = null;
+async function refreshQuotes() {
+  if (document.hidden || !gridApi) return;
+  let body;
+  try { const r = await fetch('/api/quotes'); if (!r.ok) return; body = await r.json(); } catch (e) { return; }
+  if (body.as_of) {
+    const d = new Date(body.as_of.endsWith('Z') || /[+-]\d\d:\d\d$/.test(body.as_of) ? body.as_of : body.as_of + 'Z');
+    document.getElementById('stat-prices').textContent = 'Prices: ' + d.toLocaleString(undefined, {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
+  }
+  if (!body.as_of || body.as_of === lastQuotesAsOf) return;
+  lastQuotesAsOf = body.as_of;
+  const f = body.fields, updates = [];
+  gridApi.forEachNode(node => {
+    const q = body.quotes[node.data.ticker]; if (!q) return;
+    let changed = false; const next = { ...node.data };
+    f.forEach((k, i) => { if (q[i] !== null && q[i] !== undefined && q[i] !== next[k]) { next[k] = q[i]; changed = true; } });
+    if (changed) updates.push(next);
+  });
+  if (!updates.length) return;
+  const byTicker = new Map(updates.map(u => [u.ticker, u]));
+  allStocks = allStocks.map(s => byTicker.get(s.ticker) || s);
+  gridApi.applyTransactionAsync({ update: updates });
+}
+
 // -- Init --
 async function init() {
   await fetchMeta();
@@ -678,6 +705,10 @@ async function init() {
   document.getElementById('detail-close').addEventListener('click', closeDetail);
   document.getElementById('btn-shortlist').addEventListener('click', () => { shortlistFilterActive = !shortlistFilterActive; document.getElementById('btn-shortlist').classList.toggle('active', shortlistFilterActive); applyFilters(); });
   document.getElementById('btn-export').addEventListener('click', exportCSV);
+
+  refreshQuotes();
+  setInterval(refreshQuotes, QUOTE_POLL_MS);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshQuotes(); });
 }
 
 init();

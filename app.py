@@ -5,6 +5,8 @@ Supports Postgres (Railway) and SQLite (local dev).
 import os
 import json
 import sqlite3
+import threading
+import time
 from datetime import datetime
 from flask import Flask, render_template, jsonify, request, g
 from flask_cors import CORS
@@ -22,6 +24,7 @@ USE_POSTGRES = DATABASE_URL is not None
 if USE_POSTGRES:
     import psycopg2
     import psycopg2.extras
+    import psycopg2.pool
     print(f"[DB] Using Postgres")
 else:
     print(f"[DB] Using SQLite: {DB_PATH}")
@@ -98,10 +101,25 @@ def api_col_to_pg(api_col):
 
 # ── Database helpers ───────────────────────────────────────
 
+_pg_pool = None
+_pg_pool_lock = threading.Lock()
+
+
+def _get_pool():
+    """One small connection pool per gunicorn worker (created lazily, after fork)."""
+    global _pg_pool
+    if _pg_pool is None:
+        with _pg_pool_lock:
+            if _pg_pool is None:
+                _pg_pool = psycopg2.pool.ThreadedConnectionPool(
+                    1, int(os.environ.get("DB_POOL_MAX", "10")), DATABASE_URL)
+    return _pg_pool
+
+
 def get_db():
     if 'db' not in g:
         if USE_POSTGRES:
-            g.db = psycopg2.connect(DATABASE_URL)
+            g.db = _get_pool().getconn()
         else:
             g.db = sqlite3.connect(DB_PATH)
             g.db.row_factory = sqlite3.Row
@@ -111,7 +129,16 @@ def get_db():
 @app.teardown_appcontext
 def close_db(exc):
     db = g.pop('db', None)
-    if db:
+    if db is None:
+        return
+    if USE_POSTGRES:
+        try:
+            db.rollback()  # end any open read transaction before reuse
+        except Exception:
+            _get_pool().putconn(db, close=True)
+            return
+        _get_pool().putconn(db)
+    else:
         db.close()
 
 
@@ -807,6 +834,50 @@ METRICS_GUIDE = {
         "desc": "1=Strong Buy, 2=Buy, 3=Hold, 4=Sell, 5=Strong Sell.",
     },
 }
+
+
+# ── Live quotes (polled by the grid) ───────────────────────
+
+_QUOTES_TTL = int(os.environ.get("QUOTES_CACHE_SECONDS", "15"))
+_quotes_cache = {"at": 0.0, "body": None}
+_quotes_lock = threading.Lock()
+
+
+def _build_quotes():
+    chg_col = "price_change_pct" if USE_POSTGRES else "price_change"
+    try:
+        cols, rows = db_execute(
+            f"SELECT ticker, price, {chg_col}, prev_close, volume, market_cap, price_updated_at FROM stocks")
+    except Exception:
+        # price_updated_at not created yet (refresher never ran)
+        if USE_POSTGRES:
+            get_db().rollback()
+        cols, rows = db_execute(
+            f"SELECT ticker, price, {chg_col}, prev_close, volume, market_cap, NULL FROM stocks")
+    num = lambda v: float(v) if v is not None and hasattr(v, 'as_tuple') else v
+    quotes, latest = {}, None
+    for t, price, chg, prev, vol, mcap, upd in rows:
+        quotes[t] = [num(price), num(chg), num(prev), vol, mcap]
+        if upd is not None:
+            u = upd.isoformat() if hasattr(upd, 'isoformat') else str(upd)
+            latest = u if latest is None or u > latest else latest
+    return {"as_of": latest,
+            "fields": ["price", "price_change", "prev_close", "volume", "market_cap"],
+            "quotes": quotes}
+
+
+@app.route("/api/quotes")
+def api_quotes():
+    """Lightweight price snapshot for every ticker, cached briefly per worker."""
+    now = time.time()
+    with _quotes_lock:
+        if _quotes_cache["body"] is None or now - _quotes_cache["at"] > _QUOTES_TTL:
+            _quotes_cache["body"] = _build_quotes()
+            _quotes_cache["at"] = now
+        body = _quotes_cache["body"]
+    resp = jsonify(body)
+    resp.headers["Cache-Control"] = f"public, max-age={_QUOTES_TTL}"
+    return resp
 
 
 # ── Live Price History (Yahoo Finance) ─────────────────────

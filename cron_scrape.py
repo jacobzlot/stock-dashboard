@@ -173,6 +173,18 @@ def update_postgres(stocks):
     TEXT_COLS = {'ex_dividend_date', 'ipo_date', 'earnings_date', 'option_short',
                  'company_name', 'sector', 'industry', 'market_index'}
 
+    # Tickers whose prices the live refresher (price_refresh.py) updated in the
+    # last day keep those prices; FinViz only supplies the fundamentals.
+    LIVE_COLS = {'price', 'price_change_pct', 'prev_close', 'volume', 'market_cap'}
+    live_tickers = set()
+    try:
+        cur.execute("SELECT ticker FROM stocks WHERE price_updated_at > NOW() - INTERVAL '1 day'")
+        live_tickers = {r[0] for r in cur.fetchall()}
+        if live_tickers:
+            print(f"  Keeping live prices for {len(live_tickers)} tickers")
+    except Exception:
+        conn.rollback()  # column absent: live refresher has never run
+
     # Fix: reset stock_history serial sequence to avoid id collision
     try:
         cur.execute("SELECT setval('stock_history_id_seq', COALESCE((SELECT MAX(id) FROM stock_history), 0))")
@@ -199,6 +211,8 @@ def update_postgres(stocks):
                 continue
             # Map to Postgres column name
             db_column = SQLITE_TO_PG.get(db_column, db_column)
+            if ticker in live_tickers and db_column in LIVE_COLS:
+                continue
             # Use the right cleaner for the column type
             if db_column in TEXT_COLS:
                 cleaned = safe_text(value)
