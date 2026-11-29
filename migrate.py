@@ -36,8 +36,9 @@ def migrate(sqlite_db='stocks.db', postgres_url=None):
     sqlite_cursor = sqlite_conn.cursor()
 
     print("Connecting to PostgreSQL...")
+    # 'prefer' works for both Railway's public (SSL) and private (no SSL) URLs
     if 'sslmode' not in postgres_url:
-        postgres_url += '?sslmode=require'
+        postgres_url += ('&' if '?' in postgres_url else '?') + 'sslmode=prefer'
     pg_conn = psycopg2.connect(postgres_url)
     pg_cursor = pg_conn.cursor()
 
