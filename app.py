@@ -429,6 +429,27 @@ def index():
     return render_template("index.html")
 
 
+@app.route("/technicals/<ticker>")
+def technicals_page(ticker):
+    return render_template("technicals.html", ticker=ticker.upper())
+
+
+@app.route("/api/stock/<ticker>/technicals")
+def api_technicals(ticker):
+    """Full technical analysis: indicators, scored signals, levels, narrative, chart series."""
+    import re
+    import technicals
+    if not re.fullmatch(r"[A-Za-z0-9.\-^=]{1,12}", ticker):
+        return jsonify({"error": "Invalid ticker"}), 400
+    try:
+        result = technicals.analyze(ticker)
+    except Exception as e:
+        app.logger.exception("technicals failed for %s", ticker)
+        return jsonify({"error": f"Technical analysis failed: {e}", "ticker": ticker}), 502
+    status = 404 if "error" in result else 200
+    return jsonify(result), status
+
+
 @app.route("/api/meta")
 def api_meta():
     cols, rows = db_execute(
