@@ -478,7 +478,7 @@ def _analyze(ticker):
             structure, sc = "Expanding range (higher high, lower low)", 0
         else:
             structure, sc = "Contracting range (lower high, higher low)", 0
-        signals.append(_signal("Market structure", structure.split(" (")[0], sc, _verdict_from_score(sc),
+        signals.append(_signal("Market structure", {2: "Uptrend", -2: "Downtrend"}.get(sc, "Expanding" if "Expanding" in structure else "Contracting"), sc, _verdict_from_score(sc),
                                f"Recent swing points show {structure.lower()}. Last swing high {_money(sub['High'].iloc[sh[-1]])}, last swing low {_money(sub['Low'].iloc[sl[-1]])}.", "trend"))
 
     # ── Momentum ──
@@ -519,7 +519,7 @@ def _analyze(ticker):
     if L["cci"] is not None:
         c_ = L["cci"]
         sc = -1 if c_ > 200 else 1 if c_ > 100 else 1 if c_ < -200 else -1 if c_ < -100 else 0
-        signals.append(_signal("CCI (20)", f"{c_:.0f}", sc, _verdict_from_score(sc),
+        signals.append(_signal("CCI (20)", f"{round(c_) + 0:.0f}", sc, _verdict_from_score(sc),
                                "CCI above +100 signals strong momentum; beyond ±200 signals exhaustion." if abs(c_) > 100 else "CCI is within its normal ±100 band.", "momentum"))
 
     if L["willr"] is not None:
@@ -697,6 +697,35 @@ def _analyze(ticker):
             signals.append(_signal(f"Candle: {cd['pattern']}", cd["date"], 1 if cd["bias"] == "bullish" else -1,
                                    cd["bias"], cd["meaning"], "pattern"))
 
+    # ── Gauge metadata for compact visual rendering ──
+    # mid set → diverging bar from mid; otherwise a marker on a lo..hi track with shaded zones.
+    lv = locals()
+    gauge_spec = {
+        "Price vs 20-day SMA": (_pct(price, L["sma20"]), -15, 15, 0, None),
+        "Price vs 50-day SMA": (_pct(price, L["sma50"]), -25, 25, 0, None),
+        "Price vs 200-day SMA": (_pct(price, L["sma200"]), -40, 40, 0, None),
+        "200-day SMA slope (20d)": (slope200, -5, 5, 0, None),
+        "ADX (14)": (L["adx"], 0, 60, None, [20, 25]),
+        "RSI (14)": (L["rsi"], 0, 100, None, [30, 70]),
+        "MACD (12,26,9)": ((L["macd_hist"] or 0) / atr_v * 100 if L["macd_hist"] is not None else None, -40, 40, 0, None),
+        "Stochastic (14,3,3)": (L["stoch_k"], 0, 100, None, [20, 80]),
+        "CCI (20)": (L["cci"], -300, 300, None, [-100, 100]),
+        "Williams %R (14)": (L["willr"], -100, 0, None, [-80, -20]),
+        "3-month rate of change": (roc.get("3M"), -30, 30, 0, None),
+        "Bollinger Bands (20,2)": (lv.get("pct_b"), -0.25, 1.25, None, [0, 1]),
+        "Up/down volume (50d)": (ud_ratio, 0, 2, 1, None),
+        "Chaikin Money Flow (20)": (L["cmf"], -0.4, 0.4, 0, None),
+        "Money Flow Index (14)": (L["mfi"], 0, 100, None, [20, 80]),
+        "Last session volume": (vol_ratio, 0, 3, None, [1, 1.5]),
+        "Relative strength vs S&P 500": (lv.get("avg"), -30, 30, 0, None),
+        "52-week range position": (pos52, 0, 100, None, [20, 80]),
+    }
+    for sg in signals:
+        spec = gauge_spec.get(sg["name"])
+        if spec and spec[0] is not None:
+            v, lo, hi, mid, zones = spec
+            sg["gauge"] = {"v": _f(min(max(v, lo), hi), 3), "lo": lo, "hi": hi, "mid": mid, "zones": zones}
+
     # ── Scoring ──
     weights = {"trend": 0.35, "momentum": 0.25, "volume": 0.15, "relative": 0.15, "volatility": 0.05, "pattern": 0.05}
     cat_scores = {}
@@ -756,6 +785,13 @@ def _analyze(ticker):
 
     # ── Narrative ──
     rating = _rating(composite)
+    lt, st_ = long_term, short_term
+    if lt >= 15:
+        headline = "Uptrend with momentum" if st_ >= 15 else "Uptrend, short-term pullback" if st_ <= -15 else "Uptrend, momentum pausing"
+    elif lt <= -15:
+        headline = "Downtrend, short-term bounce" if st_ >= 15 else "Downtrend, momentum negative" if st_ <= -15 else "Downtrend, momentum stalling"
+    else:
+        headline = "Range-bound, mixed signals"
     narrative = _narrative(ticker, price, composite, rating, L, roc, structure, cross, vol_info, rel, supports,
                            resistances, trade, divergences, candles, ichi_state, ud_ratio, regime)
 
@@ -784,7 +820,7 @@ def _analyze(ticker):
         "ticker": ticker,
         "as_of": idx[-1].strftime("%Y-%m-%d"),
         "price": _f(price), "change": _f(price - prev), "change_pct": _f(_pct(price, prev)),
-        "score": _f(composite, 0), "rating": rating,
+        "score": _f(composite, 0), "rating": rating, "headline": headline,
         "horizons": {"short": {"score": _f(short_term, 0), "rating": _rating(short_term), "label": "Short term (days to weeks)"},
                      "medium": {"score": _f(medium_term, 0), "rating": _rating(medium_term), "label": "Medium term (weeks to months)"},
                      "long": {"score": _f(long_term, 0), "rating": _rating(long_term), "label": "Long term (months+)"}},

@@ -431,7 +431,8 @@ def index():
 
 @app.route("/technicals/<ticker>")
 def technicals_page(ticker):
-    return render_template("technicals.html", ticker=ticker.upper())
+    from flask import redirect, url_for
+    return redirect(url_for("index", ticker=ticker.upper(), view="technicals"))
 
 
 @app.route("/api/stock/<ticker>/technicals")

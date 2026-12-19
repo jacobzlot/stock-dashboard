@@ -5,23 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Stock Analysis Dashboard</title>
 <script src="https://cdn.jsdelivr.net/npm/ag-grid-community@32.0.2/dist/ag-grid-community.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='technicals.css') }}">
 <style>
 :root {
-  --bg-primary: #0d1117;
-  --bg-secondary: #161b22;
-  --bg-tertiary: #21262d;
-  --bg-hover: #30363d;
-  --border: #30363d;
-  --text-primary: #e6edf3;
-  --text-secondary: #8b949e;
-  --text-muted: #6e7681;
-  --accent: #58a6ff;
-  --accent-hover: #79c0ff;
-  --green: #3fb950;
-  --red: #f85149;
-  --yellow: #d29922;
-  --orange: #db6d28;
-  --star: #e3b341;
+  --bg-primary: #ffffff;
+  --bg-secondary: #f6f8fa;
+  --bg-tertiary: #eef1f4;
+  --bg-hover: #e6eaef;
+  --border: #d8dee4;
+  --text-primary: #1f2328;
+  --text-secondary: #59636e;
+  --text-muted: #818b98;
+  --accent: #0969da;
+  --accent-hover: #0550ae;
+  --green: #1a7f37;
+  --red: #cf222e;
+  --yellow: #9a6700;
+  --orange: #bc4c00;
+  --star: #bf8700;
 }
 * { margin:0; padding:0; box-sizing:border-box; }
 body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; background: var(--bg-primary); color: var(--text-primary); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
@@ -41,13 +43,13 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Ar
 .toolbar select:focus, .toolbar input:focus { border-color: var(--accent); }
 .toolbar button { cursor: pointer; padding: 5px 14px; transition: all 0.15s; }
 .toolbar button:hover { background: var(--bg-hover); border-color: var(--text-muted); }
-.toolbar button.active { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
+.toolbar button.active { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
 .toolbar button.btn-star { background: transparent; border-color: var(--star); color: var(--star); }
-.toolbar button.btn-star.active { background: var(--star); color: #000; }
+.toolbar button.btn-star.active { background: var(--star); color: #fff; }
 .toolbar .sep { width: 1px; height: 24px; background: var(--border); }
 .toolbar label { font-size: 12px; color: var(--text-secondary); }
 .toolbar .search-box { width: 200px; }
-.badge { background: var(--accent); color: #000; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 10px; margin-left: 4px; }
+.badge { background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 10px; margin-left: 4px; }
 
 /* -- View Tabs -- */
 .view-tabs { display: flex; gap: 2px; }
@@ -56,9 +58,9 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Ar
 .view-tab.active { background: var(--bg-tertiary); color: var(--accent); border-color: var(--border); }
 
 /* -- Column Picker Panel -- */
-.column-picker-overlay { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); z-index: 1000; }
+.column-picker-overlay { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(31,35,40,0.35); z-index: 1000; }
 .column-picker-overlay.open { display: flex; align-items: flex-start; justify-content: center; padding-top: 80px; }
-.column-picker { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 20px; width: 700px; max-height: 70vh; overflow-y: auto; box-shadow: 0 16px 48px rgba(0,0,0,0.4); }
+.column-picker { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 20px; width: 700px; max-height: 70vh; overflow-y: auto; box-shadow: 0 16px 48px rgba(31,35,40,0.18); }
 .column-picker h3 { margin-bottom: 16px; font-size: 16px; }
 .column-picker .group { margin-bottom: 16px; }
 .column-picker .group-header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; cursor: pointer; }
@@ -71,10 +73,10 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Ar
 .column-picker label.col-item input { accent-color: var(--accent); }
 .column-picker .actions { display: flex; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
 .column-picker .actions button { padding: 6px 16px; border-radius: 6px; font-size: 13px; cursor: pointer; border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-primary); }
-.column-picker .actions button.primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
+.column-picker .actions button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
 
 /* -- Detail Panel -- */
-.detail-overlay { display: none; position: fixed; top: 0; right: 0; bottom: 0; width: 580px; background: var(--bg-secondary); border-left: 1px solid var(--border); z-index: 999; overflow-y: auto; box-shadow: -4px 0 24px rgba(0,0,0,0.3); }
+.detail-overlay { display: none; position: fixed; top: 0; right: 0; bottom: 0; width: 580px; background: var(--bg-secondary); border-left: 1px solid var(--border); z-index: 999; overflow-y: auto; box-shadow: -4px 0 24px rgba(31,35,40,0.12); }
 .detail-overlay.open { display: block; }
 .detail-header { position: sticky; top: 0; background: var(--bg-secondary); padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; z-index: 1; }
 .detail-header h2 { font-size: 18px; }
@@ -91,7 +93,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Ar
 .metric-row .worse { color: var(--red); }
 .metric-row .neutral { color: var(--text-muted); }
 .detail-shortlist-btn { width: 100%; padding: 8px; border-radius: 6px; font-size: 14px; cursor: pointer; margin-top: 8px; border: 2px solid var(--star); background: transparent; color: var(--star); font-weight: 600; }
-.detail-shortlist-btn.active { background: var(--star); color: #000; }
+.detail-shortlist-btn.active { background: var(--star); color: #fff; }
 .peer-table { width: 100%; font-size: 12px; border-collapse: collapse; }
 .peer-table th { text-align: left; color: var(--text-muted); padding: 4px 6px; border-bottom: 1px solid var(--border); font-weight: 500; }
 .peer-table td { padding: 4px 6px; border-bottom: 1px solid var(--bg-tertiary); }
@@ -99,7 +101,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Ar
 
 /* -- Robinhood-style Price Chart -- */
 .price-chart-section { margin-bottom: 20px; }
-.price-header { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 4px; }
+.price-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 4px; }
 .price-header .live-price { font-size: 32px; font-weight: 700; letter-spacing: -0.5px; }
 .price-header .price-change { font-size: 14px; font-weight: 500; margin-left: 8px; }
 .price-header .price-source { font-size: 10px; color: var(--text-muted); }
@@ -110,18 +112,16 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Ar
 .period-tab { font-size: 12px; font-weight: 600; padding: 4px 12px; border-radius: 14px; cursor: pointer; background: transparent; color: var(--text-muted); border: none; transition: all 0.15s; }
 .period-tab:hover { color: var(--text-primary); }
 .period-tab.active { background: var(--bg-tertiary); color: var(--accent); }
-.chart-mode-toggle { display: inline-flex; background: var(--bg-tertiary); border: 1px solid var(--border); border-radius: 999px; padding: 2px; }
-.chart-mode-toggle button { border: none; background: transparent; color: var(--text-secondary); font-size: 12px; font-weight: 600; padding: 4px 12px; border-radius: 999px; cursor: pointer; transition: all 0.2s; }
-.chart-mode-toggle button.active { background: var(--accent); color: #000; }
-.chart-mode-toggle button.tech:hover { background: #000; color: #00c805; }
-.to-tech-fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.35s ease; z-index: 9999; }
-.to-tech-fade.on { opacity: 1; pointer-events: all; }
+.mode-toggle { background: var(--bg-tertiary); border: 1px solid var(--border); }
+.mode-toggle button { color: var(--text-secondary); }
+.mode-toggle button.active { background: #fff; color: var(--text-primary); box-shadow: 0 1px 2px rgba(31,35,40,0.15); }
+.mode-toggle button.tech-btn:hover { background: #000; color: #00c805; }
 .chart-loading { display: flex; align-items: center; justify-content: center; height: 180px; color: var(--text-muted); font-size: 13px; }
 
 /* -- Metrics Guide Panel -- */
-.guide-overlay { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); z-index: 1000; }
+.guide-overlay { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(31,35,40,0.35); z-index: 1000; }
 .guide-overlay.open { display: flex; align-items: flex-start; justify-content: center; padding-top: 60px; }
-.guide-panel { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; width: 800px; max-height: 80vh; overflow-y: auto; box-shadow: 0 16px 48px rgba(0,0,0,0.4); }
+.guide-panel { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; width: 800px; max-height: 80vh; overflow-y: auto; box-shadow: 0 16px 48px rgba(31,35,40,0.18); }
 .guide-panel .guide-header { position: sticky; top: 0; background: var(--bg-secondary); padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; z-index: 1; }
 .guide-panel .guide-body { padding: 16px 20px; }
 .guide-metric { margin-bottom: 14px; padding: 12px; background: var(--bg-tertiary); border-radius: 8px; }
@@ -129,18 +129,18 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Ar
 .guide-metric p { font-size: 13px; color: var(--text-secondary); margin-bottom: 4px; }
 .guide-metric .guide-tags { display: flex; gap: 8px; flex-wrap: wrap; }
 .guide-metric .tag { font-size: 11px; padding: 2px 8px; border-radius: 4px; }
-.guide-metric .tag.dir-lower { background: rgba(88,166,255,0.15); color: var(--accent); }
-.guide-metric .tag.dir-higher { background: rgba(63,185,80,0.15); color: var(--green); }
+.guide-metric .tag.dir-lower { background: rgba(9,105,218,0.1); color: var(--accent); }
+.guide-metric .tag.dir-higher { background: rgba(26,127,55,0.1); color: var(--green); }
 .guide-metric .tag.dir-neutral { background: rgba(139,148,158,0.15); color: var(--text-secondary); }
-.guide-metric .tag.range { background: rgba(210,153,34,0.15); color: var(--yellow); }
+.guide-metric .tag.range { background: rgba(154,103,0,0.1); color: var(--yellow); }
 
 /* -- AG Grid Theme Override -- */
-.ag-theme-alpine-dark {
+.ag-theme-alpine {
   --ag-background-color: var(--bg-primary);
   --ag-header-background-color: var(--bg-secondary);
   --ag-odd-row-background-color: var(--bg-primary);
   --ag-row-hover-color: var(--bg-hover);
-  --ag-selected-row-background-color: rgba(88,166,255,0.1);
+  --ag-selected-row-background-color: rgba(9,105,218,0.08);
   --ag-border-color: var(--border);
   --ag-header-foreground-color: var(--text-secondary);
   --ag-foreground-color: var(--text-primary);
@@ -149,7 +149,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Ar
   --ag-header-height: 36px;
   flex: 1;
 }
-.ag-theme-alpine-dark .ag-header-cell-label { font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.3px; }
+.ag-theme-alpine .ag-header-cell-label { font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.3px; }
 .star-cell { cursor: pointer; text-align: center; font-size: 16px; }
 .star-cell:hover { transform: scale(1.2); }
 .positive { color: var(--green); }
@@ -205,7 +205,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Ar
   <button id="btn-export" title="Export to CSV">Export</button>
 </div>
 
-<div id="grid" class="ag-theme-alpine-dark"></div>
+<div id="grid" class="ag-theme-alpine"></div>
 
 <!-- Column Picker -->
 <div class="column-picker-overlay" id="col-picker-overlay">
@@ -241,6 +241,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Ar
 </div>
 
 <div class="toast" id="toast"></div>
+<script src="{{ url_for('static', filename='technicals.js') }}"></script>
 
 <script>
 // -- State --
@@ -332,8 +333,8 @@ function drawPriceChart(canvasId, priceData, isUp) {
   const range = maxP - minP || 1;
   const pad = 8;
 
-  const color = isUp ? 'rgb(63, 185, 80)' : 'rgb(248, 81, 73)';
-  const fillColor = isUp ? 'rgba(63, 185, 80, 0.08)' : 'rgba(248, 81, 73, 0.08)';
+  const color = isUp ? 'rgb(26, 127, 55)' : 'rgb(207, 34, 46)';
+  const fillColor = isUp ? 'rgba(26, 127, 55, 0.08)' : 'rgba(207, 34, 46, 0.08)';
 
   // Draw filled area
   ctx.beginPath();
@@ -474,8 +475,17 @@ function applyColumnPicker() { const cbs = document.querySelectorAll('#col-picke
 // -- Detail Panel with Robinhood-style Price Chart --
 let currentDetailTicker = null;
 
-async function openDetail(ticker) {
+async function openDetail(ticker, view) {
   currentDetailTicker = ticker;
+  if (view === 'technicals') {
+    document.getElementById('detail-panel').classList.add('open');
+    document.getElementById('detail-title').textContent = ticker;
+    fetchDetail(ticker).then(d => { if (currentDetailTicker === ticker && d && d.company_name) document.getElementById('detail-title').textContent = `${ticker} -- ${d.company_name}`; }).catch(() => {});
+    enterTechnicals(ticker);
+    return;
+  }
+  if (document.getElementById('detail-panel').classList.contains('tech-mode')) { Technicals.unmount(); document.getElementById('detail-panel').classList.remove('tech-mode'); }
+  setUrlView(ticker, null);
   const panel = document.getElementById('detail-panel');
   const body = document.getElementById('detail-body');
   const title = document.getElementById('detail-title');
@@ -503,10 +513,7 @@ async function openDetail(ticker) {
         <span class="price-change" id="detail-price-change"></span>
         <div class="price-source" id="detail-price-source">FinViz data</div>
       </div>
-      <div class="chart-mode-toggle" role="tablist" aria-label="Chart mode">
-        <button class="active" role="tab" aria-selected="true">Standard</button>
-        <button class="tech" role="tab" aria-selected="false" onclick="goTechnicals('${ticker}')">Technicals</button>
-      </div>
+      ${modeToggle(ticker, false)}
     </div>
     <div class="chart-container" id="chart-container">
       <canvas id="price-canvas"></canvas>
@@ -584,11 +591,37 @@ async function openDetail(ticker) {
   });
 }
 
-function goTechnicals(ticker) {
-  let fade = document.querySelector('.to-tech-fade');
-  if (!fade) { fade = document.createElement('div'); fade.className = 'to-tech-fade'; document.body.appendChild(fade); }
-  requestAnimationFrame(() => fade.classList.add('on'));
-  setTimeout(() => { location.href = '/technicals/' + encodeURIComponent(ticker); }, 330);
+// -- Technicals mode: panel expands full-width and turns dark; rest of the site stays light --
+function modeToggle(ticker, tech) {
+  return `<div class="mode-toggle" role="tablist" aria-label="Chart mode">
+    <button class="${tech ? '' : 'active'}" role="tab" aria-selected="${!tech}" onclick="${tech ? `exitTechnicals('${ticker}')` : ''}">Standard</button>
+    <button class="tech-btn ${tech ? 'active' : ''}" role="tab" aria-selected="${tech}" onclick="${tech ? '' : `enterTechnicals('${ticker}')`}">Technicals</button>
+  </div>`;
+}
+
+function setUrlView(ticker, view) {
+  const u = new URL(location.href);
+  if (ticker) u.searchParams.set('ticker', ticker); else u.searchParams.delete('ticker');
+  if (view) u.searchParams.set('view', view); else u.searchParams.delete('view');
+  history.replaceState(null, '', u);
+}
+
+function enterTechnicals(ticker) {
+  const panel = document.getElementById('detail-panel');
+  panel.classList.add('tech-mode');
+  panel.scrollTop = 0;
+  setUrlView(ticker, 'technicals');
+  Technicals.mount(document.getElementById('detail-body'), ticker, {
+    toggleHtml: modeToggle(ticker, true),
+    isCurrent: () => currentDetailTicker === ticker && panel.classList.contains('tech-mode'),
+  });
+}
+
+function exitTechnicals(ticker) {
+  Technicals.unmount();
+  document.getElementById('detail-panel').classList.remove('tech-mode');
+  setUrlView(ticker, null);
+  openDetail(ticker);
 }
 
 async function loadPriceChart(ticker, period, fallbackPrice) {
@@ -645,7 +678,12 @@ async function detailToggleStar(ticker, btn) {
   if (gridApi) { const node = gridApi.getRowNode(ticker); if (node) node.setDataValue('_shortlisted', starred); }
 }
 
-function closeDetail() { document.getElementById('detail-panel').classList.remove('open'); currentDetailTicker = null; }
+function closeDetail() {
+  Technicals.unmount();
+  document.getElementById('detail-panel').classList.remove('open', 'tech-mode');
+  currentDetailTicker = null;
+  setUrlView(null, null);
+}
 
 // -- Metrics Guide --
 async function openGuide() {
@@ -696,9 +734,10 @@ async function init() {
   document.getElementById('btn-shortlist').addEventListener('click', () => { shortlistFilterActive = !shortlistFilterActive; document.getElementById('btn-shortlist').classList.toggle('active', shortlistFilterActive); applyFilters(); });
   document.getElementById('btn-export').addEventListener('click', exportCSV);
 
-  // Deep link: /?ticker=XYZ opens that stock's detail panel (used when returning from Technicals)
-  const deepTicker = new URLSearchParams(location.search).get('ticker');
-  if (deepTicker) openDetail(deepTicker.toUpperCase());
+  // Deep link: /?ticker=XYZ[&view=technicals] opens that stock's panel
+  const qs = new URLSearchParams(location.search);
+  const deepTicker = qs.get('ticker');
+  if (deepTicker) openDetail(deepTicker.toUpperCase(), qs.get('view'));
 }
 
 init();
