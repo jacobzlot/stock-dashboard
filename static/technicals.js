@@ -157,102 +157,220 @@
     legend(null);
   }
 
-  // ── Small visual primitives ──
+  // ── Visual primitives ──
   function gaugeSVG(score) {
-    const W = 220, H = 128, cx = W / 2, cy = 104, r = 88;
+    const W = 150, H = 86, cx = W / 2, cy = 74, r = 62;
     const pt = (a, rr = r) => [cx + rr * Math.cos(a), cy - rr * Math.sin(a)];
-    const arc = (a0, a1, c) => { const [x0, y0] = pt(a0), [x1, y1] = pt(a1); return `<path d="M${x0},${y0} A${r},${r} 0 0 1 ${x1},${y1}" stroke="${c}" stroke-width="9" fill="none" stroke-linecap="round"/>`; };
+    const arc = (a0, a1, c) => { const [x0, y0] = pt(a0), [x1, y1] = pt(a1); return `<path d="M${x0},${y0} A${r},${r} 0 0 1 ${x1},${y1}" stroke="${c}" stroke-width="7" fill="none" stroke-linecap="round"/>`; };
     let s = '';
-    [DOWN, '#8a3c1c', '#3a3a3f', '#1b6e1e', UP].forEach((c, i) => { s += arc(Math.PI * (1 - i / 5) - 0.035, Math.PI * (1 - (i + 1) / 5) + 0.035, c); });
-    const a = Math.PI * (1 - (score + 100) / 200), [nx, ny] = pt(a, r - 20);
-    s += `<line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="5" fill="#fff"/>`;
-    s += `<text x="${cx - r}" y="${cy + 20}" fill="#6b6b73" font-size="10" text-anchor="middle">Sell</text><text x="${cx + r}" y="${cy + 20}" fill="#6b6b73" font-size="10" text-anchor="middle">Buy</text>`;
-    return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:230px" role="img" aria-label="Score ${score}">${s}</svg>`;
+    [DOWN, '#8a3c1c', '#3a3a3f', '#1b6e1e', UP].forEach((c, i) => { s += arc(Math.PI * (1 - i / 5) - 0.04, Math.PI * (1 - (i + 1) / 5) + 0.04, c); });
+    const [nx, ny] = pt(Math.PI * (1 - (score + 100) / 200), r - 16);
+    s += `<line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="4" fill="#fff"/>`;
+    return `<svg viewBox="0 0 ${W} ${H}" width="150" height="86" role="img" aria-label="Score ${score}">${s}</svg>`;
   }
-  function dbar(v, color) {
+  function dbar(v) {
     const w = Math.min(Math.abs(v), 100) / 2, left = v >= 0 ? 50 : 50 - w;
-    return `<div class="tx-dbar"><div class="m"></div><div class="f" style="left:${left}%;width:${w}%;background:${color || (v >= 0 ? UP : DOWN)}"></div></div>`;
+    return `<div class="tx-g"><div class="c" style="left:50%"></div><div class="f" style="left:${left}%;width:${w}%;background:${v >= 0 ? UP : DOWN}"></div></div>`;
   }
   function gauge(g, verdict) {
     if (!g) return '<div class="tx-g-blank"></div>';
-    const P = x => ((x - g.lo) / (g.hi - g.lo)) * 100;
-    const col = colorOf(verdict);
+    const P = x => ((x - g.lo) / (g.hi - g.lo)) * 100, col = colorOf(verdict);
     if (g.mid != null) {
       const a = P(g.mid), b = P(g.v);
       return `<div class="tx-g"><div class="c" style="left:${a}%"></div><div class="f" style="left:${Math.min(a, b)}%;width:${Math.abs(b - a)}%;background:${col}"></div></div>`;
     }
     let z = '';
     if (g.zones) {
-      const [z1, z2] = [P(g.zones[0]), P(g.zones[g.zones.length - 1])];
-      z += `<div class="z" style="left:0;width:${z1}%;background:rgba(255,255,255,.04)"></div><div class="z" style="left:${z2}%;right:0;background:rgba(255,255,255,.04)"></div>`;
-      g.zones.forEach(x => { z += `<div class="c" style="left:${P(x)}%;background:#3a3a3f"></div>`; });
+      const z1 = P(g.zones[0]), z2 = P(g.zones[g.zones.length - 1]);
+      z = `<div class="z" style="left:0;width:${z1}%"></div><div class="z" style="left:${z2}%;right:0"></div>` + g.zones.map(x => `<div class="c" style="left:${P(x)}%;background:#3a3a3f"></div>`).join('');
     }
     return `<div class="tx-g">${z}<div class="mk" style="left:${P(g.v)}%;background:${col === NEU ? '#fff' : col}"></div></div>`;
   }
+  const arrow = v => `<span class="arrow" style="color:${colorOf(v)}">${v === 'bullish' ? '▲' : v === 'bearish' ? '▼' : '●'}</span>`;
 
-  // ── Sections ──
-  function header(d, toggleHtml) {
-    const hv = verdictOf(d.rating);
-    return `<div class="tx-top">
-      <div>
-        <div class="tx-price num">${money(d.price)}</div>
-        <div class="tx-chg num ${cls(d.change)}">${d.change >= 0 ? '+' : '−'}${money(Math.abs(d.change))} (${pct(d.change_pct, 2)}) <span class="mut" style="font-weight:400">· ${d.as_of}</span></div>
-        <div class="tx-head-pill"><i style="background:${colorOf(hv)}"></i>${esc(d.headline)}</div>
-      </div>
-      ${toggleHtml}
-    </div>`;
+  // Mini chart (SVG). Series are arrays aligned to the last N candles; null = gap.
+  const N = 252;
+  const S = key => { const m = new Map((data.chart[key] || []).map(p => [p.time, p.value])); return data.chart.candles.slice(-N).map(c => m.has(c.time) ? m.get(c.time) : null); };
+  function spark(o) {
+    const W = 400, H = o.h || 60, R = 40, n = (o.lines?.[0]?.v || o.hist?.v || o.bars?.v || o.area?.v).length;
+    const vals = [...(o.lines || []).flatMap(l => l.v), ...(o.hist ? o.hist.v : []), ...(o.bars ? o.bars.v : []), ...(o.area ? o.area.v : []), ...(o.refs || [])].filter(v => v != null && isFinite(v));
+    if (!vals.length) return '';
+    let [lo, hi] = o.range || [Math.min(...vals), Math.max(...vals)];
+    if (o.cap) hi = Math.min(hi, o.cap);
+    if (o.hist || o.bars || o.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    if (o.bars) lo = 0;
+    const pad = (hi - lo) * 0.06 || 1; if (!o.range) { hi += pad; if (!o.bars) lo -= pad; }
+    const x = i => (i / (n - 1)) * (W - R), y = v => 3 + (1 - (v - lo) / (hi - lo)) * (H - 6);
+    let s = '';
+    (o.bands || []).forEach(([a, b]) => { s += `<rect x="0" y="${y(b)}" width="${W - R}" height="${y(a) - y(b)}" fill="rgba(255,255,255,.04)"/>`; });
+    (o.refs || []).forEach(v => { s += `<line x1="0" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#303034" stroke-dasharray="3 3"/><text x="${W - R + 4}" y="${y(v) + 3}">${v}</text>`; });
+    if (o.zero) s += `<line x1="0" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="#303034"/>`;
+    const bw = Math.max(1, (W - R) / n - 0.4);
+    if (o.bars) o.bars.v.forEach((v, i) => { if (v != null) { const t = y(Math.min(v, hi)); s += `<rect x="${x(i) - bw / 2}" y="${t}" width="${bw}" height="${y(0) - t}" fill="${o.bars.c[i]}"/>`; } });
+    if (o.hist) o.hist.v.forEach((v, i) => { if (v != null) s += `<rect x="${x(i) - bw / 2}" y="${Math.min(y(v), y(0))}" width="${bw}" height="${Math.abs(y(0) - y(v))}" fill="${v >= 0 ? 'rgba(0,200,5,.55)' : 'rgba(255,80,0,.55)'}"/>`; });
+    const path = v => { let d = '', pen = false; v.forEach((p, i) => { if (p == null) { pen = false; return; } d += (pen ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(p).toFixed(1); pen = true; }); return d; };
+    if (o.area) { const d = path(o.area.v); if (d) s += `<path d="${d}L${x(n - 1)},${y(0)}L0,${y(0)}Z" fill="${o.area.fill}"/><path d="${d}" stroke="${o.area.color}" stroke-width="1.2" fill="none"/>`; }
+    (o.lines || []).forEach(l => { s += `<path d="${path(l.v)}" stroke="${l.color}" stroke-width="${l.w || 1.3}" fill="none" ${l.dash ? 'stroke-dasharray="4 3"' : ''}/>`; });
+    const lead = o.lines?.[0] || o.area || o.hist, last = lead ? [...lead.v].reverse().find(v => v != null) : null;
+    if (last != null && !o.noLast) s += `<rect x="${W - R + 2}" y="${y(last) - 7}" width="${R - 2}" height="14" rx="3" fill="${lead.color || '#303034'}"/><text x="${W - R + 5}" y="${y(last) + 3.5}" style="fill:#000;font-weight:700">${o.fmt ? o.fmt(last) : last}</text>`;
+    else if (!o.refs) s += `<text x="${W - R + 4}" y="10">${o.fmt ? o.fmt(hi) : Math.round(hi)}</text><text x="${W - R + 4}" y="${H - 2}">${o.fmt ? o.fmt(lo) : Math.round(lo)}</text>`;
+    return `<svg class="tx-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:${H}px">${s}</svg>`;
   }
+  const sub = (title, keys) => `<div class="tx-sub">${title}${keys ? ' ' + keys.map(([l, c]) => `<span><i style="background:${c}"></i>${l}</span>`).join('') : ''}<span style="margin-left:auto">1Y</span></div>`;
+  const kfmt = v => Math.abs(v) >= 1e9 ? (v / 1e9).toFixed(1) + 'B' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(0) + 'M' : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(0) + 'K' : Math.round(v);
 
+  // ── Rows ──
+  const sigRow = s => `<div class="metric-row tx-row"><span class="label"><span>${esc(s.name.replace('Candle: ', ''))}</span>${ti(s.detail)}</span>${gauge(s.gauge, s.verdict)}<span class="value num" style="color:${s.verdict === 'neutral' ? 'var(--t-text)' : colorOf(s.verdict)}">${esc(s.value)}</span>${arrow(s.verdict)}</div>`;
+  const row = (label, value, tip, g, v = null) => g
+    ? `<div class="metric-row tx-row"><span class="label"><span>${label}</span>${tip ? ti(tip) : ''}</span>${g}<span class="value num">${value}</span>${v ? arrow(v) : '<span></span>'}</div>`
+    : `<div class="metric-row tx-row plain"><span class="label"><span>${label}</span>${tip ? ti(tip) : ''}</span><span class="value num">${value}</span>${v ? arrow(v) : '<span></span>'}</div>`;
+  const sigs = cat => data.signals.filter(s => s.category === cat).map(sigRow).join('');
+  const sec = (title, body, side = '') => `<div class="tx-sec"><h3><span>${title}</span><span class="side">${side}</span></h3>${body}</div>`;
+  const posG = (p, c = '#fff') => `<div class="tx-g"><div class="mk" style="left:${Math.max(0, Math.min(100, p ?? 0))}%;background:${c}"></div></div>`;
+
+  // ── Header & chart ──
+  function header(d, toggleHtml) {
+    return `<div class="tx-price-header">
+      <div>
+        <span class="live-price num">${money(d.price)}</span><span class="price-change num ${cls(d.change)}">${d.change >= 0 ? '+' : '−'}${money(Math.abs(d.change))} (${pct(d.change_pct, 2)})</span>
+        <div class="price-source">Yahoo Finance · daily close ${d.as_of}</div>
+        <div class="tx-headline"><i style="background:${colorOf(verdictOf(d.rating))}"></i>${esc(d.headline)}</div>
+      </div>${toggleHtml}</div>`;
+  }
   function chartArea() {
     const pane = sel => `<div class="tx-pane"><div class="tx-pane-tabs">${Object.keys(PANES).map(k => `<button class="${k === sel ? 'active' : ''}" data-ind="${k}">${k}</button>`).join('')}</div><div class="pc"></div></div>`;
-    return `<div class="tx-controls">
-        <div class="tx-pills" id="tx-range">${[['1M', 21], ['3M', 63], ['6M', 126], ['1Y', 252], ['2Y', 504]].map(([l, b]) => `<button class="tx-pill ${l === '6M' ? 'active' : ''}" data-bars="${b}">${l}</button>`).join('')}</div>
-        <div class="tx-pills" id="tx-overlays">${OVERLAYS.map(o => `<button class="tx-chip ${o.on ? 'on' : ''}" data-key="${o.key}"><i style="background:${o.color}"></i>${o.label}</button>`).join('')}</div>
-      </div>
-      <div class="tx-legend num" id="tx-legend"></div>
-      <div class="tx-main" id="tx-main"></div>${pane('RSI')}${pane('MACD')}`;
+    return `<div class="tx-legend num" id="tx-legend"></div><div class="tx-main" id="tx-main"></div>${pane('RSI')}${pane('MACD')}
+      <div class="tx-tabs-row">
+        <div class="period-tabs tx-period" id="tx-range">${[['1M', 21], ['3M', 63], ['6M', 126], ['1Y', 252], ['2Y', 504]].map(([l, b]) => `<button class="period-tab ${l === '6M' ? 'active' : ''}" data-bars="${b}">${l}</button>`).join('')}</div>
+        <div class="tx-chips" id="tx-overlays">${OVERLAYS.map(o => `<button class="tx-chip ${o.on ? 'on' : ''}" data-key="${o.key}"><i style="background:${o.color}"></i>${o.label}</button>`).join('')}</div>
+      </div>`;
   }
 
-  function stats(d) {
-    const v = d.volatility, L = d.levels;
-    const mini = (p, c) => `<div class="mini"><b style="width:${Math.max(0, Math.min(100, p))}%;background:${c}"></b></div>`;
-    const cell = (l, tip, val, extra = '') => `<div class="tx-stat"><div class="l">${l} ${ti(tip)}</div><div class="v num">${val}</div>${extra}</div>`;
-    return `<div class="tx-stats">
-      ${cell('ATR', TIPS.atr, `${money(v.atr)} <span class="mut" style="font-size:11px">${v.atr_pct}%</span>`)}
-      ${cell('Volatility', TIPS.hv, `${v.hv20 ?? '--'}%`, mini(v.hv_rank, v.hv_rank >= 75 ? DOWN : v.hv_rank <= 25 ? UP : NEU))}
-      ${cell('Beta', TIPS.beta, v.beta ?? '--')}
-      ${cell('52W range', TIPS.pos52, `${L.pos_52w}%`, mini(L.pos_52w, '#fff'))}
-      ${cell('Off high', TIPS.dd, `<span class="${cls(v.current_drawdown)}">${pct(v.current_drawdown)}</span>`)}
-      ${cell('Squeeze', TIPS.squeeze, v.squeeze ? '<span class="up">Active</span>' : 'No', mini(100 - (v.bandwidth_rank ?? 50), v.squeeze ? UP : NEU))}
+  // ── Right column: rating + snapshot ──
+  function summary(d) {
+    const t = d.tally, tot = t.bullish + t.bearish + t.neutral || 1, v = d.volatility, L = d.levels;
+    const hz = (l, h) => `<div class="metric-row tx-row"><span class="label"><span>${l}</span></span>${dbar(h.score)}<span class="value" style="color:${colorOf(verdictOf(h.rating))}">${h.rating}</span>${arrow(verdictOf(h.rating))}</div>`;
+    const cat = (k, s) => `<div class="metric-row tx-row"><span class="label"><span>${CATS[k] || k}</span></span>${dbar(s)}<span class="value num ${cls(s)}">${s > 0 ? '+' : ''}${s}</span><span></span></div>`;
+    return sec(`Technical Rating`, `
+        <div class="tx-rating">${gaugeSVG(d.score)}<div><div class="r ${cls(d.score)}">${d.rating}</div><div class="s num">Score ${d.score > 0 ? '+' : ''}${d.score} / 100</div></div></div>
+        <div class="tx-tally"><div style="width:${t.bullish / tot * 100}%;background:${UP}"></div><div style="width:${t.neutral / tot * 100}%;background:#3a3a3f"></div><div style="width:${t.bearish / tot * 100}%;background:${DOWN}"></div></div>
+        <div class="tx-tally-l num"><span class="up">${t.bullish} bullish</span><span>${t.neutral} neutral</span><span class="down">${t.bearish} bearish</span></div>`, ti(TIPS.rating))
+      + sec('Time Horizon', hz('Short term', d.horizons.short) + hz('Medium term', d.horizons.medium) + hz('Long term', d.horizons.long), ti(TIPS.horizon))
+      + sec('Score Breakdown', Object.entries(d.category_scores).map(([k, s]) => cat(k, s)).join(''))
+      + sec('Snapshot',
+        row('ATR (14)', `${money(v.atr)} <span class="mut">${v.atr_pct}%</span>`, TIPS.atr)
+        + row('Volatility (20d)', `${v.hv20 ?? '--'}%`, TIPS.hv, posG(v.hv_rank, v.hv_rank >= 75 ? DOWN : v.hv_rank <= 25 ? UP : '#fff'))
+        + row('Beta vs SPY', v.beta ?? '--', TIPS.beta)
+        + row('52-week range', `${L.pos_52w}%`, TIPS.pos52, posG(L.pos_52w))
+        + row('Off 52-week high', `<span class="${cls(v.current_drawdown)}">${pct(v.current_drawdown)}</span>`, TIPS.dd)
+        + row('RSI (14)', d.indicators.rsi ?? '--', null, posG(d.indicators.rsi, '#bf5af2')));
+  }
+
+  // ── Detail sections ──
+  function sections(d) {
+    const v = d.volatility, c = data.chart.candles.slice(-N);
+    const trend = sec('Trend',
+      sub('Price vs averages', [['Price', '#fff'], ['SMA 50', '#bf5af2'], ['SMA 200', '#8e8e93']])
+      + spark({ h: 90, lines: [{ v: c.map(x => x.close), color: '#ffffff' }, { v: S('sma50'), color: '#bf5af2' }, { v: S('sma200'), color: '#8e8e93', dash: 1 }], fmt: x => x.toFixed(0) })
+      + sub('ADX trend strength', [['ADX', '#fff'], ['+DI', UP], ['−DI', DOWN]])
+      + spark({ h: 50, lines: [{ v: S('adx'), color: '#ffffff' }, { v: S('pdi'), color: UP, w: 1 }, { v: S('mdi'), color: DOWN, w: 1 }], refs: [25], noLast: 1 })
+      + sigs('trend'));
+    const mom = sec('Momentum',
+      sub('RSI (14)', null) + spark({ h: 55, lines: [{ v: S('rsi'), color: '#bf5af2' }], range: [0, 100], bands: [[30, 70]], refs: [30, 70], noLast: 1 })
+      + sub('MACD (12,26,9)', [['MACD', '#64d2ff'], ['Signal', '#ff9f0a']]) + spark({ h: 55, hist: { v: S('macd_hist') }, lines: [{ v: S('macd'), color: '#64d2ff' }, { v: S('macd_sig'), color: '#ff9f0a' }], noLast: 1, fmt: x => x.toFixed(1) })
+      + sub('Stochastic', [['%K', '#64d2ff'], ['%D', '#ff9f0a']]) + spark({ h: 45, lines: [{ v: S('stoch_k'), color: '#64d2ff' }, { v: S('stoch_d'), color: '#ff9f0a' }], range: [0, 100], bands: [[20, 80]], refs: [20, 80], noLast: 1 })
+      + sigs('momentum'));
+    const vols = data.chart.volume.slice(-N);
+    const vol = sec('Volume & Money Flow',
+      sub('Volume', [['50-day avg', '#fff']]) + spark({ h: 55, cap: (() => { const a = vols.map(x => x.value).sort((p, q) => p - q); return a[Math.floor(a.length * 0.97)] * 1.15; })(), bars: { v: vols.map(x => x.value), c: vols.map(x => x.up ? 'rgba(0,200,5,.45)' : 'rgba(255,80,0,.45)') }, lines: [{ v: S('vol_avg'), color: '#ffffff', w: 1 }], noLast: 1, fmt: kfmt })
+      + sub('On-balance volume', null) + spark({ h: 45, lines: [{ v: S('obv'), color: '#64d2ff' }], noLast: 1, fmt: kfmt })
+      + sub('Chaikin money flow', null) + spark({ h: 40, hist: { v: S('cmf') }, noLast: 1, fmt: x => x.toFixed(2) })
+      + sigs('volume'));
+    const vola = sec('Volatility & Risk',
+      sub('Historical volatility (20d, annualized)', null) + spark({ h: 50, area: { v: S('hv20'), color: '#ff9f0a', fill: 'rgba(255,159,10,.12)' }, noLast: 1, fmt: x => x.toFixed(0) + '%' })
+      + sub('Drawdown from 1-year high', null) + spark({ h: 50, area: { v: S('dd'), color: DOWN, fill: 'rgba(255,80,0,.15)' }, zero: 1, noLast: 1, fmt: x => x.toFixed(0) + '%' })
+      + sub('Bollinger bandwidth', null) + spark({ h: 40, lines: [{ v: S('bbw'), color: '#5e5ce6' }], noLast: 1, fmt: x => x.toFixed(0) + '%' })
+      + sigs('volatility')
+      + row('ATR (14)', `${money(v.atr)} <span class="mut">${v.atr_pct}%</span>`, TIPS.atr)
+      + row('Volatility percentile', v.hv_rank ?? '--', TIPS.hv, posG(v.hv_rank))
+      + row('1-year volatility', `${v.hv1y ?? '--'}%`, null)
+      + row('Max drawdown (1Y)', `<span class="down">${pct(v.max_drawdown_1y)}</span>`, null)
+      + row('Beta / correlation to SPY', `${v.beta ?? '--'} / ${v.corr_spy ?? '--'}`, TIPS.beta)
+      + row('Bollinger squeeze', v.squeeze ? '<span class="up">Active</span>' : 'No', TIPS.squeeze, posG(100 - (v.bandwidth_rank ?? 50))));
+    // Relative strength: both normalized to 100 one year ago
+    const px = c.map(x => x.close), spy = S('spy');
+    const base = (arr) => { const f = arr.find(v => v != null); return arr.map(v => v == null || !f ? null : v / f * 100); };
+    const nS = base(px), nB = base(spy), ratio = nS.map((v, i) => v != null && nB[i] != null ? v / nB[i] * 100 : null);
+    const R = d.relative, P = d.performance;
+    const max = Math.max(10, ...['1W', '1M', '3M', '6M', 'YTD', '1Y'].flatMap(k => [Math.abs(P[k] || 0), Math.abs(R[k]?.spy || 0)]));
+    const pbar = (val, h, col) => { if (val == null) return `<div class="tx-pbar" style="height:${h}px"></div>`; const w = Math.abs(val) / max * 50, l = val >= 0 ? 50 : 50 - w; return `<div class="tx-pbar" style="height:${h}px"><div class="m"></div><div class="f" style="left:${l}%;width:${w}%;background:${col}"></div></div>`; };
+    const rel = sec('Relative Strength',
+      (spy.some(v => v != null) ? sub(`${esc(d.ticker)} vs S&amp;P 500, rebased to 100`, [[d.ticker, UP], ['SPY', '#8e8e93']]) + spark({ h: 80, lines: [{ v: nS, color: UP }, { v: nB, color: '#8e8e93' }], refs: [100], noLast: 1 })
+        + sub('Ratio (rising = outperforming)', null) + spark({ h: 40, lines: [{ v: ratio, color: '#64d2ff' }], refs: [100], noLast: 1 }) : '<p class="mut">Benchmark unavailable</p>')
+      + sigs('relative')
+      + `<div class="tx-perf"><div class="tx-sub" style="margin-top:12px"><span>Period</span><span style="margin-left:auto">${esc(d.ticker)} / SPY / Excess</span></div>`
+      + ['1W', '1M', '3M', '6M', 'YTD', '1Y'].map(k => `<div class="metric-row tx-row"><span class="label"><span>${k}</span></span><div>${pbar(P[k], 7, P[k] >= 0 ? UP : DOWN)}${pbar(R[k]?.spy, 3, '#55555c')}</div><span class="value num ${cls(P[k])}">${pct(P[k])}</span><span class="value num ${cls(R[k]?.excess)}">${R[k] ? pct(R[k].excess) : '--'}</span></div>`).join('') + '</div>');
+    const lv = sec(`<span>Key Levels</span>`, `<div class="tx-ladder" id="tx-ladder">${ladder(d, 'sr')}</div>`
+      + row('52-week high', money(d.levels.high_52w)) + row('52-week low', money(d.levels.low_52w))
+      + row('VWAP from 52w low', money(d.levels.avwap_52w_low), 'Volume-weighted average price of everyone who bought since the 52-week low.')
+      + row('VWAP from 52w high', money(d.levels.avwap_52w_high), 'Volume-weighted average price of everyone who bought since the 52-week high.'),
+      `<span id="tx-ltip">${ti(TIPS.levels)}</span><span class="tx-seg" id="tx-lmode"><button class="active" data-m="sr">S/R</button><button data-m="fib">Fib</button><button data-m="piv">Pivots</button></span>`);
+    return `<div class="tx-sections">${trend}${mom}${vol}${vola}${rel}${lv}${tradeSec(d)}${patternSec(d)}</div>`;
+  }
+
+  function tradeSec(d) {
+    const t = d.trade, p = d.price, r = t.risk_per_share || 1;
+    const lo = t.stop - 0.4 * r, hi = t.target2 + 0.3 * r, X = v => ((v - lo) / (hi - lo)) * 100;
+    const pt = (v, label, color) => `<div class="pt" style="left:${X(v)}%;color:${color}"><div class="dot"></div><b class="num">${money(v)}</b>${label}</div>`;
+    const bias = { long: ['up', 'Long bias'], short: ['down', 'Counter-trend'], wait: ['mut', 'Wait for trigger'] }[t.bias];
+    return sec('Trade Setup', `<div class="tx-rr">
+        <div class="track"><div style="width:${X(t.stop)}%"></div><div style="width:${X(p) - X(t.stop)}%;background:var(--t-down-dim)"></div><div style="width:${X(t.target2) - X(p)}%;background:var(--t-up-dim)"></div></div>
+        ${pt(t.stop, 'Stop', DOWN)}${pt(p, 'Now', '#fff')}${pt(t.target1, `T1 ${t.rr1}R`, UP)}${pt(t.target2, `T2 ${t.rr2}R`, UP)}
+      </div>`
+      + row('Bias', `<span class="${bias[0]}">${bias[1]}</span>`)
+      + row('Bull trigger', `<span class="up">${money(t.bull_trigger)}</span>`, 'A daily close above this resistance on strong volume confirms upside.')
+      + row('Bear trigger', `<span class="down">${money(t.bear_trigger)}</span>`, 'A daily close below this support breaks the setup.')
+      + row('Entry zone', `${money(t.entry_zone[0])} – ${money(t.entry_zone[1])}`)
+      + row('Stop', `<span class="down">${money(t.stop)}</span>`, null)
+      + row('Risk per share', `${money(t.risk_per_share)} <span class="mut">${t.risk_pct}%</span>`)
+      + row('Target 1 / 2', `${money(t.target1)} / ${money(t.target2)}`)
+      + row('Typical move 1W / 1M', `±${money(t.expected_move_1w)} / ±${money(t.expected_move_1m)}`, 'One standard deviation move implied by 20-day volatility.'), ti(TIPS.trade));
+  }
+
+  function patternSec(d) {
+    const P = d.patterns, rows = [];
+    P.candles.forEach(c => rows.push(row(`${esc(c.pattern)} <span class="mut">${esc(c.date)}</span>`, `<span style="color:${colorOf(c.bias)}">${c.bias}</span>`, c.meaning, undefined, c.bias)));
+    P.divergences.forEach(v => rows.push(row(`${esc(v.type)} <span class="mut">${esc(v.indicator)}</span>`, `<span style="color:${colorOf(v.bias)}">${v.bias}</span>`, v.detail, undefined, v.bias)));
+    if (P.ma_cross) { const b = P.ma_cross.type === 'Golden Cross' ? 'bullish' : 'bearish'; rows.push(row(`${P.ma_cross.type} <span class="mut">${P.ma_cross.days_ago}d ago</span>`, P.ma_cross.date, '50-day average crossed the 200-day.', undefined, b)); }
+    const sb = /uptrend/.test(P.structure) ? 'bullish' : /downtrend/.test(P.structure) ? 'bearish' : 'neutral';
+    rows.push(row('Swing structure', esc(P.structure.split(' (')[0]), 'From the last ~9 months of pivot highs and lows.', undefined, sb));
+    if (!P.divergences.length) rows.push(row('Divergences', '<span class="mut">None</span>', 'No price/RSI or price/MACD divergence in 90 sessions: momentum agrees with price.'));
+    return sec('Patterns', rows.join(''));
+  }
+
+  function render(d, toggleHtml) {
+    return `<div class="tx">
+      <div class="tx-top"><div>${header(d, toggleHtml)}${chartArea()}</div><aside>${summary(d)}</aside></div>
+      ${sections(d)}
+      <details class="tx-more"><summary>Full written analysis</summary><div class="body">${d.narrative.map(p => `<p><b>${esc(p.title)}</b>${esc(p.text)}</p>`).join('')}</div></details>
+      <div class="tx-disc">Generated automatically from daily price and volume data. Not investment advice.</div>
     </div>`;
   }
 
-  function sidebar(d) {
-    const t = d.tally, tot = t.bullish + t.bearish + t.neutral || 1;
-    const key = [...d.signals].sort((a, b) => Math.abs(b.score) - Math.abs(a.score)).slice(0, 6);
-    return `<div class="tx-card"><h4>Technical rating ${ti(TIPS.rating)}</h4><div class="tx-rating">${gaugeSVG(d.score)}
-        <div class="r ${cls(d.score)}">${d.rating}</div><div class="s num">${d.score > 0 ? '+' : ''}${d.score} / 100</div>
-        <div class="tx-tally"><div style="width:${t.bullish / tot * 100}%;background:${UP}"></div><div style="width:${t.neutral / tot * 100}%;background:#3a3a3f"></div><div style="width:${t.bearish / tot * 100}%;background:${DOWN}"></div></div>
-        <div class="tx-tally-l num"><span class="up">${t.bullish} bullish</span><span>${t.neutral} neutral</span><span class="down">${t.bearish} bearish</span></div>
-      </div></div>
-      <div class="tx-card"><h4>Horizon ${ti(TIPS.horizon)}</h4>
-        ${[['Short', d.horizons.short], ['Medium', d.horizons.medium], ['Long', d.horizons.long]].map(([l, h]) => `<div class="tx-hz"><span>${l}</span>${dbar(h.score)}<span class="tag ${verdictOf(h.rating)}">${h.rating}</span></div>`).join('')}
-      </div>
-      <div class="tx-card"><h4>By category</h4>
-        ${Object.entries(d.category_scores).map(([k, s]) => `<div class="tx-hz"><span>${CATS[k] || k}</span>${dbar(s)}<span class="num ${cls(s)}" style="justify-self:end;font-weight:700">${s > 0 ? '+' : ''}${s}</span></div>`).join('')}
-      </div>
-      <div class="tx-card"><h4>Strongest signals</h4><div class="tx-chips">
-        ${key.map(s => `<span class="tx-kchip" data-tip="${esc(s.detail)}"><i style="background:${colorOf(s.verdict)}"></i>${esc(s.name.replace('Candle: ', ''))} <b class="num">${esc(s.value)}</b></span>`).join('')}
-      </div></div>`;
-  }
-
-  function tiles(d, cat) {
-    const list = d.signals.filter(s => cat === 'all' || s.category === cat);
-    return list.map(s => `<div class="tx-tile ${s.verdict}">
-        <div class="n"><span>${esc(s.name.replace('Candle: ', ''))}</span>${ti(s.detail)}</div>
-        <div class="v num"><span>${esc(s.value)}</span><span class="arrow" style="color:${colorOf(s.verdict)}">${s.verdict === 'bullish' ? '▲' : s.verdict === 'bearish' ? '▼' : '●'}</span></div>
-        ${gauge(s.gauge, s.verdict)}
-      </div>`).join('');
+  function wire(d) {
+    root.querySelector('#tx-range').addEventListener('click', e => { const b = e.target.closest('.period-tab'); if (!b) return; root.querySelectorAll('#tx-range .period-tab').forEach(x => x.classList.toggle('active', x === b)); setRange(+b.dataset.bars); });
+    root.querySelector('#tx-overlays').addEventListener('click', e => { const b = e.target.closest('.tx-chip'); if (!b) return; const o = OVERLAYS.find(x => x.key === b.dataset.key); o.on = !o.on; b.classList.toggle('on', o.on); applyOverlays(); legend(null); });
+    root.querySelectorAll('.tx-pane-tabs').forEach(t => t.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      t.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+      const r = charts[0].timeScale().getVisibleLogicalRange(); mountCharts(); if (r) charts[0].timeScale().setVisibleLogicalRange(r);
+    }));
+    root.querySelector('#tx-lmode').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      root.querySelectorAll('#tx-lmode button').forEach(x => x.classList.toggle('active', x === b));
+      root.querySelector('#tx-ladder').innerHTML = ladder(d, b.dataset.m);
+      root.querySelector('#tx-ltip').innerHTML = ti({ sr: TIPS.levels, fib: TIPS.fib, piv: TIPS.pivots }[b.dataset.m]);
+    });
   }
 
   function ladder(d, mode) {
@@ -277,92 +395,15 @@
     }).join('');
   }
 
-  function trade(d) {
-    const t = d.trade, p = d.price;
-    const lo = Math.min(t.stop, t.bear_trigger ?? t.stop) - 0.5 * (t.risk_per_share || 1), hi = Math.max(t.target2, t.bull_trigger ?? 0) + 0.3 * (t.risk_per_share || 1);
-    const X = v => ((v - lo) / (hi - lo)) * 100;
-    const pt = (v, label, color, top) => `<div class="pt ${top ? 'top' : ''}" style="left:${X(v)}%;color:${color}">${top ? `<b class="num">${money(v)}</b>${label}<div class="dot"></div>` : `<div class="dot"></div><b class="num">${money(v)}</b>${label}`}</div>`;
-    const bias = { long: ['bullish', 'Long bias'], short: ['bearish', 'Counter-trend'], wait: ['neutral', 'Wait for trigger'] }[t.bias];
-    return `<div class="tx-card"><h4><span>Trade setup ${ti(TIPS.trade)}</span><span class="tag ${bias[0]}">${bias[1]}</span></h4>
-      <div class="tx-rr">
-        <div class="track"><div style="width:${X(t.stop)}%;background:transparent"></div><div style="width:${X(p) - X(t.stop)}%;background:var(--t-down-dim);border-left:2px solid ${DOWN}"></div><div style="width:${X(t.target2) - X(p)}%;background:var(--t-up-dim);border-right:2px solid ${UP}"></div></div>
-        ${pt(t.stop, 'Stop', DOWN)}${pt(p, 'Now', '#fff')}${pt(t.target1, `T1 · ${t.rr1}R`, UP)}${pt(t.target2, `T2 · ${t.rr2}R`, UP)}
-      </div>
-      <div class="tx-kv">
-        <div data-tip="A daily close above this resistance on strong volume confirms upside."><span>Bull trigger</span><b class="num up">${money(t.bull_trigger)}</b></div>
-        <div data-tip="A daily close below this support breaks the setup."><span>Bear trigger</span><b class="num down">${money(t.bear_trigger)}</b></div>
-        <div><span>Risk / share</span><b class="num">${money(t.risk_per_share)} <span class="mut" style="font-size:11px">${t.risk_pct}%</span></b></div>
-        <div data-tip="One standard deviation move implied by 20-day volatility."><span>Typical move 1W / 1M</span><b class="num">±${money(t.expected_move_1w)} / ±${money(t.expected_move_1m)}</b></div></div>
-    </div>`;
-  }
-
-  function perf(d) {
-    const R = d.relative, P = d.performance;
-    const rows = ['1W', '1M', '3M', '6M', 'YTD', '1Y'].map(k => ({ k, s: P[k], b: R[k] ? R[k].spy : null, ex: R[k] ? R[k].excess : null }));
-    const max = Math.max(10, ...rows.flatMap(r => [Math.abs(r.s || 0), Math.abs(r.b || 0)]));
-    const bar = (v, h, c) => { if (v == null) return `<div class="tx-pbar" style="height:${h}px"></div>`; const w = Math.abs(v) / max * 50, l = v >= 0 ? 50 : 50 - w; return `<div class="tx-pbar" style="height:${h}px"><div class="m"></div><div class="f" style="left:${l}%;width:${w}%;background:${c}"></div></div>`; };
-    return `<div class="tx-card"><h4>Returns vs S&amp;P 500 ${ti(TIPS.perf)}</h4>
-      <div class="tx-plegend"><span><i style="background:${UP}"></i>${esc(d.ticker)}</span><span><i style="background:#55555c"></i>SPY</span><span style="margin-left:auto">Excess</span></div>
-      <div class="tx-perf">${rows.map(r => `<span class="lbl">${r.k}</span><div class="bars">${bar(r.s, 8, r.s >= 0 ? UP : DOWN)}${bar(r.b, 4, '#55555c')}</div><span class="val num ${cls(r.ex ?? r.s)}" data-tip="${esc(d.ticker)} ${pct(r.s)} · SPY ${pct(r.b)}">${r.ex != null ? pct(r.ex) : pct(r.s)}</span>`).join('')}</div>
-    </div>`;
-  }
-
-  function patterns(d) {
-    const P = d.patterns, chips = [];
-    P.candles.forEach(c => chips.push({ v: c.bias, t: `${c.pattern} · ${c.date}`, tip: c.meaning }));
-    P.divergences.forEach(v => chips.push({ v: v.bias, t: `${v.type} · ${v.indicator}`, tip: v.detail }));
-    if (P.ma_cross) chips.push({ v: P.ma_cross.type === 'Golden Cross' ? 'bullish' : 'bearish', t: `${P.ma_cross.type} · ${P.ma_cross.days_ago}d ago`, tip: `50-day crossed the 200-day on ${P.ma_cross.date}.` });
-    chips.push({ v: /uptrend/.test(P.structure) ? 'bullish' : /downtrend/.test(P.structure) ? 'bearish' : 'neutral', t: P.structure.split(' (')[0], tip: 'Swing structure from the last ~9 months of pivot highs and lows.' });
-    if (d.volatility.squeeze) chips.push({ v: 'neutral', t: 'Bollinger squeeze', tip: TIPS.squeeze });
-    return `<div class="tx-card"><h4>Patterns</h4><div class="tx-chips">${chips.map(c => `<span class="tx-kchip" data-tip="${esc(c.tip)}"><i style="background:${colorOf(c.v)}"></i>${esc(c.t)}</span>`).join('')}</div></div>`;
-  }
-
-  function render(d, toggleHtml) {
-    const cats = ['all', ...Object.keys(CATS).filter(k => d.signals.some(s => s.category === k))];
-    return `<div class="tx">
-      <div class="tx-grid">
-        <div>${header(d, toggleHtml)}${chartArea()}${stats(d)}</div>
-        <aside>${sidebar(d)}</aside>
-      </div>
-      <div class="tx-section"><h3>Signals</h3><div class="tx-filter" id="tx-cat">${cats.map(c => `<button class="tx-pill ${c === 'all' ? 'active' : ''}" data-cat="${c}">${c === 'all' ? 'All' : CATS[c]}</button>`).join('')}</div></div>
-      <div class="tx-tiles" id="tx-tiles">${tiles(d, 'all')}</div>
-      <div class="tx-section"><h3>Levels &amp; setup</h3></div>
-      <div class="tx-3">
-        <div class="tx-card"><h4><span>Key levels <span id="tx-ltip">${ti(TIPS.levels)}</span></span><span class="tx-seg" id="tx-lmode"><button class="active" data-m="sr">S/R</button><button data-m="fib">Fib</button><button data-m="piv">Pivots</button></span></h4><div class="tx-ladder" id="tx-ladder">${ladder(d, 'sr')}</div></div>
-        <div>${trade(d)}${patterns(d)}</div>
-        ${perf(d)}
-      </div>
-      <details class="tx-more"><summary>Full written analysis</summary><div class="body">${d.narrative.map(p => `<p><b>${esc(p.title)}</b>${esc(p.text)}</p>`).join('')}</div></details>
-      <div class="tx-disc">Generated automatically from daily price and volume data. Not investment advice.</div>
-    </div>`;
-  }
-
-  function wire(d) {
-    root.querySelector('#tx-range').addEventListener('click', e => { const b = e.target.closest('.tx-pill'); if (!b) return; root.querySelectorAll('#tx-range .tx-pill').forEach(x => x.classList.toggle('active', x === b)); setRange(+b.dataset.bars); });
-    root.querySelector('#tx-overlays').addEventListener('click', e => { const b = e.target.closest('.tx-chip'); if (!b) return; const o = OVERLAYS.find(x => x.key === b.dataset.key); o.on = !o.on; b.classList.toggle('on', o.on); applyOverlays(); legend(null); });
-    root.querySelectorAll('.tx-pane-tabs').forEach(t => t.addEventListener('click', e => {
-      const b = e.target.closest('button'); if (!b) return;
-      t.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
-      const r = charts[0].timeScale().getVisibleLogicalRange(); mountCharts(); if (r) charts[0].timeScale().setVisibleLogicalRange(r);
-    }));
-    root.querySelector('#tx-cat').addEventListener('click', e => { const b = e.target.closest('.tx-pill'); if (!b) return; root.querySelectorAll('#tx-cat .tx-pill').forEach(x => x.classList.toggle('active', x === b)); root.querySelector('#tx-tiles').innerHTML = tiles(d, b.dataset.cat); });
-    root.querySelector('#tx-lmode').addEventListener('click', e => {
-      const b = e.target.closest('button'); if (!b) return;
-      root.querySelectorAll('#tx-lmode button').forEach(x => x.classList.toggle('active', x === b));
-      root.querySelector('#tx-ladder').innerHTML = ladder(d, b.dataset.m);
-      root.querySelector('#tx-ltip').innerHTML = ti({ sr: TIPS.levels, fib: TIPS.fib, piv: TIPS.pivots }[b.dataset.m]);
-    });
-  }
-
   async function mount(container, ticker, { toggleHtml = '', isCurrent = () => true } = {}) {
     unmount();
     root = container;
-    root.innerHTML = `<div class="tx"><div class="tx-grid"><div><div class="tx-top"><div></div>${toggleHtml}</div><div class="tx-loading"><div class="tx-spin"></div>Analyzing ${esc(ticker)}…</div></div><aside></aside></div></div>`;
+    root.innerHTML = `<div class="tx"><div class="tx-top"><div><div class="tx-price-header"><div></div>${toggleHtml}</div><div class="tx-loading"><div class="tx-spin"></div>Analyzing ${esc(ticker)}…</div></div><aside></aside></div></div>`;
     initTips();
     let d;
     try { const r = await fetch(`/api/stock/${encodeURIComponent(ticker)}/technicals`); d = await r.json(); } catch (e) { d = { error: e.message }; }
     if (!isCurrent() || root !== container) return;
-    if (!d || d.error) { root.innerHTML = `<div class="tx"><div class="tx-top"><div></div>${toggleHtml}</div><div class="tx-err">Technical analysis unavailable: ${esc(d && d.error)}</div></div>`; return; }
+    if (!d || d.error) { root.innerHTML = `<div class="tx"><div class="tx-price-header"><div></div>${toggleHtml}</div><div class="tx-err">Technical analysis unavailable: ${esc(d && d.error)}</div></div>`; return; }
     if (typeof LightweightCharts === 'undefined') { root.innerHTML = `<div class="tx"><div class="tx-err">Chart library failed to load.</div></div>`; return; }
     data = d; idx = new Map(d.chart.candles.map((c, i) => [c.time, i]));
     root.innerHTML = render(d, toggleHtml);

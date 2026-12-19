@@ -796,6 +796,13 @@ def _analyze(ticker):
                            resistances, trade, divergences, candles, ichi_state, ud_ratio, regime)
 
     # ── Chart payload ──
+    ind["hv20"] = hv_series
+    ind["bbw"] = (ind["bb_up"] - ind["bb_lo"]) / ind["bb_mid"] * 100
+    ind["vol_avg"] = vol_avg50
+    ind["dd"] = (close / close.rolling(252, min_periods=1).max() - 1) * 100
+    if bench is not None and len(bench) > 60:
+        bb_ = bench["Close"].reindex(df.index).ffill()
+        ind["spy"] = bb_
     view = df.iloc[-CHART_BARS:]
     ind = {k: v.iloc[-CHART_BARS:] for k, v in ind.items()}
     idx = view.index
@@ -813,6 +820,10 @@ def _analyze(ticker):
         "stoch_k": _series(idx, ind["stoch_k"], 1), "stoch_d": _series(idx, ind["stoch_d"], 1),
         "adx": _series(idx, ind["adx"], 1), "pdi": _series(idx, ind["pdi"], 1), "mdi": _series(idx, ind["mdi"], 1),
         "obv": _series(idx, ind["obv"], 0),
+        "cmf": _series(idx, ind["cmf"], 3), "mfi": _series(idx, ind["mfi"], 1),
+        "hv20": _series(idx, ind["hv20"], 1), "bbw": _series(idx, ind["bbw"], 2),
+        "vol_avg": _series(idx, ind["vol_avg"], 0), "dd": _series(idx, ind["dd"], 2),
+        "spy": _series(idx, ind["spy"], 2) if "spy" in ind else [],
         "markers": _chart_markers(ind),
     }
 
